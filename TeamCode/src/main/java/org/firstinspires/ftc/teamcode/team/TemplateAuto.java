@@ -36,6 +36,10 @@ public class TemplateAuto extends LinearOpMode {
 
     private int state = 0;
     private boolean entering = true;
+    public static final double NEW_P = 1.17025;
+    public static final double NEW_I = 0.117025;
+    public static final double NEW_D = 0;
+    public static final double NEW_F = 11.7025;
 
     private void next() {
         state++;
