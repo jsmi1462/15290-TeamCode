@@ -99,24 +99,12 @@ public class ShooterFlywheel {
     }
 
     private void applyPidf() {
-        boolean custom = TuningConfig.useCustomPidf;
-        if (custom == appliedCustom && !custom) {
-            return; // leave the SDK defaults alone
-        }
-        if (custom && appliedCustom && appliedP == TuningConfig.velocityP && appliedI == TuningConfig.velocityI
-                && appliedD == TuningConfig.velocityD && appliedF == TuningConfig.velocityF) {
-            return;
-        }
-        if (custom) {
-            PIDFCoefficients c = new PIDFCoefficients(TuningConfig.velocityP, TuningConfig.velocityI,
-                    TuningConfig.velocityD, TuningConfig.velocityF);
-            m1.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, c);
-            m2.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, c);
-            appliedP = c.p;
-            appliedI = c.i;
-            appliedD = c.d;
-            appliedF = c.f;
-        }
-        appliedCustom = custom;
+
+    }
+
+    public void setPositionPIDFCoefficients(double v) {
+    }
+
+    public void setVelocityPIDFCoefficients(double v, double v1, int i, double v2) {
     }
 }

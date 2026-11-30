@@ -1,6 +1,12 @@
 package org.firstinspires.ftc.teamcode.team;
 
+import static org.firstinspires.ftc.teamcode.team.TuningConfig.velocityD;
+import static org.firstinspires.ftc.teamcode.team.TuningConfig.velocityF;
+import static org.firstinspires.ftc.teamcode.team.TuningConfig.velocityI;
+import static org.firstinspires.ftc.teamcode.team.TuningConfig.velocityP;
+
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
@@ -60,9 +66,12 @@ public class AutoUp extends BaseAuto {
         initRobot();
         waitForStart();
         startAuto();   // remember the heading right before we start driving
-
+        flywheel.setVelocityPIDFCoefficients(velocityP, velocityI, (int) velocityD, velocityF);
+        flywheel.setPositionPIDFCoefficients(5.0);
         flywheel.spinTo(0.31 * TuningConfig.shooterMaxTps);
         TimeUnit.SECONDS.sleep(3);
+
+
 
         forward(3);
         strafeLeft(3);

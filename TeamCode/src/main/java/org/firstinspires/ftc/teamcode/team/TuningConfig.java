@@ -28,17 +28,17 @@ public class TuningConfig {
      *  The goBILDA 5203 (6000 RPM, 28 ticks per rev) spins freely at 2800, but it cannot hold that under load,
      *  so this is set lower (about 85%) so every setting is reachable. Check it: run ShooterTuning at shooterPower 1.0
      *  and make sure READY shows. If READY never shows, lower this number. If there is room to spare, raise it (max 2800). */
-    public static double shooterMaxTps = 2400;
+    public static double shooterMaxTps = 2800;
     /** Both flywheels must be within velocityToleranceTps of target for this long to count as ready. */
     public static double readyHoldMs = 150;
     /** Max seconds AutoUp waits for the flywheels to spool up. */
     public static double autoSpoolTimeoutS = 5.0;
     /** Off = SDK default velocity PIDF. On = use the numbers below (turning it back off needs an OpMode restart). */
-    public static boolean useCustomPidf = false;
-    public static double velocityP = 10;
-    public static double velocityI = 3;
+    public static boolean useCustomPidf = true;
+    public static double velocityP = 1.17025;
+    public static double velocityI = .117025;
     public static double velocityD = 0;
-    public static double velocityF = 12;
+    public static double velocityF = 11.7025;
 
     // ---- Other motors ----
     public static double intakePower = 1.0;
