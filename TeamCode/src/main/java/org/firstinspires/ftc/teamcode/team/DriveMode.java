@@ -38,7 +38,7 @@ public class DriveMode extends LinearOpMode {
     // Tuning order: P = I = D = 0. Tune F until the speed settles just UNDER the target.
     //               Then raise P until it gets there fast without overshooting. Leave I and D at 0 unless needed.
     /** F: power needed per tick/sec of speed. Full power (1.0) gave 1860 ticks/sec (measured 2026-12-01), so F = 1 / 1860. */
-    public static double SHOOTER_F = 1.0 / 1860;
+    public static double SHOOTER_F = 0.00065;
     /** P: extra power per tick/sec we are too slow. 0.0005 means 100 ticks/sec slow adds 0.05 power. */
     public static double SHOOTER_P = 0.0005;
     public static double SHOOTER_I = 0;
