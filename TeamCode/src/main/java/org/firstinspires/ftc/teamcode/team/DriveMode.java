@@ -1,174 +1,170 @@
-/* Copyright (c) 2021 FIRST. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without modification,
- * are permitted (subject to the limitations in the disclaimer below) provided that
- * the following conditions are met:
- *
- * Redistributions of source code must retain the above copyright notice, this list
- * of conditions and the following disclaimer.
- *
- * Redistributions in binary form must reproduce the above copyright notice, this
- * list of conditions and the following disclaimer in the documentation and/or
- * other materials provided with the distribution.
- *
- * Neither the name of FIRST nor the names of its contributors may be used to endorse or
- * promote products derived from this software without specific prior written permission.
- *
- * NO EXPRESS OR IMPLIED LICENSES TO ANY PARTY'S PATENT RIGHTS ARE GRANTED BY THIS
- * LICENSE. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
- * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
- * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
- * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
- * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- */
-
 package org.firstinspires.ftc.teamcode.team;
 
+import com.acmerobotics.dashboard.config.Config;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
-import com.qualcomm.hardware.limelightvision.LLResult;
-import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
-import com.qualcomm.robotcore.hardware.DistanceSensor;
-import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
-import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 
 /*
  * DRIVE MODE (the program the drivers run during teleop)
  *
  * CONTROLS
  *   Driver 1:  left stick = drive and strafe, right stick = turn
- *              Y = shooter faster, X = shooter slower
+ *              left trigger / right trigger = turn the robot to a set angle
  *              B = emergency stop for the shooter
- *   Driver 2:  A (hold) = intake, left bumper (hold) = windmill
- *              B = emergency stop for the shooter
+ *   Driver 2:  Y = shooter faster, X = shooter slower, B = emergency stop for the shooter
+ *              A (hold) = intake, left bumper (hold) = windmill, dpad down (hold) = run both backward
+ *              dpad right / left / up = bar servo positions
  *
- * WANT TO CHANGE A NUMBER (power, angle, distance)?
- *   Open TuningConfig.java. Every number has a comment that says what it does.
- *   You can also change them live in FTC Dashboard while the robot is on.
+ * WANT TO CHANGE A NUMBER? It is in the CONFIG section right below.
+ * You can also change them live in FTC Dashboard (http://192.168.43.1:8080/dash).
+ * Dashboard changes are NOT saved, so copy good numbers back here.
  */
-@TeleOp(name="DriveMode", group="Linear OpMode")
+@Config
+@TeleOp(name = "DriveMode", group = "Linear OpMode")
 public class DriveMode extends LinearOpMode {
 
-    // ---- The robot's parts. The names in quotes below must match the Robot Configuration. ----
-    private DcMotor frontLeftDrive;
-    private DcMotor backLeftDrive;
-    private DcMotor frontRightDrive;
-    private DcMotor backRightDrive;
-    private DcMotorEx shooter1;
-    private DcMotorEx shooter2;
-    private ShooterFlywheel flywheel;   // runs both shooter motors at a steady speed using their encoders
-    private DcMotor intake;
-    private DcMotor windmill;
-    private GoBildaPinpointDriver pinpoint;  // tells us where the robot is and which way it faces
-    private Limelight3A limelight;
-    private DistanceSensor distBack;    // back-right corner of the robot, points at the back wall
-    private DistanceSensor distRight;   // back-right corner of the robot, points at the right wall
+    // ======================= CONFIG =======================
+    // ---- Shooter PIDF (our own, in the SHOOTER section of the loop) ----
+    // Changes in Dashboard take effect right away, no re-INIT needed.
+    // Tuning order: P = I = D = 0. Tune F until the speed settles just UNDER the target.
+    //               Then raise P until it gets there fast without overshooting. Leave I and D at 0 unless needed.
+    /** F: power needed per tick/sec of speed. Full power (1.0) gave 1860 ticks/sec (measured 2026-12-01), so F = 1 / 1860. */
+    public static double SHOOTER_F = 0.00065;
+    /** P: extra power per tick/sec we are too slow. 0.0005 means 100 ticks/sec slow adds 0.01 power. */
+    public static double SHOOTER_P = 0.0005;
+    public static double SHOOTER_I = 0;
+    public static double SHOOTER_D = 0;
+    /** I only adds up when we are this close (ticks/sec) to the target, so it can't build up during spin-up and overshoot. */
+    public static double SHOOTER_I_ZONE = 100;
+    /** Shooter speed (ticks/sec) for a setting of 1.0. Speed = setting x this. Top speed is 1860, so this
+     *  is set a little under that: every setting from 0.2 to 1.0 is then reachable. */
+    public static double SHOOTER_MAX_TPS = 1750;
+    /** "READY" shows when the flywheel is within this many ticks/sec of the target. */
+    public static double SHOOTER_READY_TPS = 50;
+
+    // ---- Intake and windmill ----
+    public static double INTAKE_POWER = 1.0;
+    public static double WINDMILL_POWER = 1.0;
+
+    // ---- Snap turn (driver 1 triggers) ----
+    public static double SNAP_LEFT_DEG = 45;       // left trigger turns to this heading
+    public static double SNAP_RIGHT_DEG = -45;     // right trigger turns to this heading
+    public static double SNAP_KP = 0.03;           // turn power per degree of error
+    public static double SNAP_MAX_POWER = 0.6;
+    public static double SNAP_DONE_DEG = 1.5;      // close enough, stop turning
+    public static double SNAP_YAW_SIGN = 1;
+    public static double BAR_TOP = .95;// flip to -1 if it turns away from the target
+
+    // ---- Drive motors ----
+    /** false = plain power (how it has always run). true = each wheel uses its encoder to hold its speed,
+     *  which makes all four wheels match. Before turning this on, drive forward and check that all four
+     *  "wheel speed" lines in telemetry read POSITIVE. A backward encoder makes that wheel run away.
+     *  Applied at INIT. */
+    public static boolean DRIVE_USE_ENCODERS = false;
+
+    // ======================= ROBOT PARTS =======================
+    // The names in quotes below must match the Robot Configuration.
+    private DcMotorEx frontLeftDrive, backLeftDrive, frontRightDrive, backRightDrive;
+    private DcMotorEx shooter1, shooter2;
+    private DcMotor intake, windmill;
+    private GoBildaPinpointDriver pinpoint;   // tells us which way the robot faces (for snap turn)
     private Servo barServo;
+
     @Override
     public void runOpMode() {
 
         // ================= STEP 1: connect to the robot's parts =================
-        CornerShot cornerShot = new CornerShot(this);
-        frontLeftDrive = hardwareMap.get(DcMotor.class, "frontLeft");
-        frontRightDrive = hardwareMap.get(DcMotor.class, "frontRight");
-        backLeftDrive = hardwareMap.get(DcMotor.class, "backLeft");
-        backRightDrive = hardwareMap.get(DcMotor.class, "backRight");
+        frontLeftDrive = hardwareMap.get(DcMotorEx.class, "frontLeft");
+        frontRightDrive = hardwareMap.get(DcMotorEx.class, "frontRight");
+        backLeftDrive = hardwareMap.get(DcMotorEx.class, "backLeft");
+        backRightDrive = hardwareMap.get(DcMotorEx.class, "backRight");
         shooter1 = hardwareMap.get(DcMotorEx.class, "shooter1");
         shooter2 = hardwareMap.get(DcMotorEx.class, "shooter2");
         intake = hardwareMap.get(DcMotor.class, "intake");
         windmill = hardwareMap.get(DcMotor.class, "windmill");
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, "pinpoint");
-        limelight = hardwareMap.get(Limelight3A.class, "limelight");
-        // tryGet = if a sensor is missing, skip the corner reset instead of crashing.
-        distBack = hardwareMap.tryGet(DistanceSensor.class, "distBack");
-        distRight = hardwareMap.tryGet(DistanceSensor.class, "distRight");
         barServo = hardwareMap.get(Servo.class, "barServo");
 
-
-        // ================= STEP 2: set which way each motor spins =================
+        // ================= STEP 2: set up each motor =================
         // If the robot drives backward when you push the stick forward, flip FORWARD and REVERSE here.
         frontLeftDrive.setDirection(DcMotor.Direction.REVERSE);
         backLeftDrive.setDirection(DcMotor.Direction.REVERSE);
         frontRightDrive.setDirection(DcMotor.Direction.FORWARD);
         backRightDrive.setDirection(DcMotor.Direction.FORWARD);
+
+        // BRAKE = wheels hold still when the stick is let go, instead of coasting.
+        // Run mode is set every time, so we never inherit whatever the last OpMode left behind.
+        DcMotor.RunMode driveMode = DRIVE_USE_ENCODERS
+                ? DcMotor.RunMode.RUN_USING_ENCODER
+                : DcMotor.RunMode.RUN_WITHOUT_ENCODER;
+        for (DcMotorEx m : new DcMotorEx[]{frontLeftDrive, backLeftDrive, frontRightDrive, backRightDrive}) {
+            m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+            m.setMode(driveMode);
+        }
+
+        // Shooter: two motors on one flywheel. shooter2 is REVERSE or the two motors fight.
         shooter1.setDirection(DcMotor.Direction.FORWARD);
         shooter2.setDirection(DcMotor.Direction.REVERSE);
+        // RUN_WITHOUT_ENCODER = the motor just takes the power we give it. Our PIDF in the loop decides that power.
+        // (The encoders still count, so we can still read the speed.)
+        shooter1.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        shooter2.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+
         intake.setDirection(DcMotor.Direction.FORWARD);
         windmill.setDirection(DcMotor.Direction.FORWARD);
 
-        flywheel = new ShooterFlywheel(shooter1, shooter2);
-        flywheel.init();
+        // Pinpoint setup (same as AutoUp). We do NOT reset it, so the heading carries over from auto.
+        pinpoint.setOffsets(-84.0, -168.0, DistanceUnit.MM);
+        pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
+        pinpoint.setEncoderDirections(
+                GoBildaPinpointDriver.EncoderDirection.FORWARD,
+                GoBildaPinpointDriver.EncoderDirection.FORWARD);
 
         telemetry.addData("Status", "Initialized. Press START.");
         telemetry.update();
         waitForStart();
 
         // ================= STEP 3: things we remember between loops =================
-        double shooterPower = 0.2;          // 0.2 = 20% speed. Driver 2 raises or lowers it.
+        double shooterSetting = 0.2;        // 0.2 = 20% speed. Driver 2 raises or lowers it.
         boolean yWasPressed = false;        // lets us count one tap as one step, not a held button
         boolean xWasPressed = false;
-        ElapsedTime cornerTimer = new ElapsedTime();   // how long we have been sitting in the corner
-        boolean cornerDone = false;         // true once the position was reset for this visit
-        int pipelineInUse = -1;             // the Limelight pipeline we last switched to
-        int pollRateInUse = -1;             // the Limelight update rate we last set
-        limelight.start();
+        double shooterIntegral = 0;         // PIDF "I": error added up over time
+        double shooterLastError = 0;        // PIDF "D": last loop's error, to see how fast it changes
+        ElapsedTime shooterTimer = new ElapsedTime();   // time between loops, for I and D
 
         // ================= STEP 4: the loop. Everything below repeats until STOP. =================
         while (opModeIsActive()) {
-            boolean inCorner = cornerShot.inCorner();
-
-            if (inCorner && gamepad1.x && !cornerShot.hasShootingSpot()) {
-                cornerShot.resetPose();   // measuring mode: reset only, no driving or shooting
-                telemetry.addData("Last corner shot", "reset only (no shooting spot set yet)");
-            } else if (inCorner && gamepad1.x) {
-                cornerShot.resetPose();
-                boolean ok = cornerShot.driveToShootingSpot() && cornerShot.shoot();
-                cornerShot.stop();
-                telemetry.addData("Last corner shot", ok ? "done" : "CANCELLED");
-            }
-            pinpoint.update();   // get a fresh position and angle
+            pinpoint.update();   // get a fresh angle
             double heading = pinpoint.getPosition().getHeading(AngleUnit.DEGREES);
-
-            DcMotor frontLeft = hardwareMap.get(DcMotor.class, "frontLeft");
-            DcMotor backLeft = hardwareMap.get(DcMotor.class, "backLeft");
-            DcMotor frontRight = hardwareMap.get(DcMotor.class, "frontRight");
-            DcMotor backRight = hardwareMap.get(DcMotor.class, "backRight");
-            // (CornerShot already set the motor directions.)
-
-            telemetry.addData("Status", "Ready. Press START.");
-            telemetry.update();
-            waitForStart();
-
-            while (opModeIsActive()) {
-
-                if (inCorner && gamepad1.x && !cornerShot.hasShootingSpot()) {
-                    cornerShot.resetPose();   // measuring mode: reset only, no driving or shooting
-                    telemetry.addData("Last corner shot", "reset only (no shooting spot set yet)");
-                } else if (inCorner && gamepad1.x) {
-                    cornerShot.resetPose();
-                    boolean ok = cornerShot.driveToShootingSpot() && cornerShot.shoot();
-                    cornerShot.stop();
-                    telemetry.addData("Last corner shot", ok ? "done" : "CANCELLED");
-                }
-
-                // Normal driving, same as DriveMode.
 
             // ---------- DRIVING ----------
             double forward = -gamepad1.left_stick_y;   // stick forward is negative, so flip it
             double strafe = gamepad1.left_stick_x;     // sideways
             double turn = -gamepad1.right_stick_x;     // flipped because this robot turns the other way
+
+            // ---------- SNAP TURN: hold a trigger and the robot turns to a set angle ----------
+            boolean snapping = gamepad1.left_trigger > 0.5 || gamepad1.right_trigger > 0.5;
+            double snapAngle = gamepad1.left_trigger > 0.5 ? SNAP_LEFT_DEG : SNAP_RIGHT_DEG;
+            if (snapping) {
+                // How far off are we? (angle we want) minus (angle we have), wrapped to -180..180.
+                double angleError = AngleUnit.normalizeDegrees(snapAngle - heading);
+                if (Math.abs(angleError) < SNAP_DONE_DEG) {
+                    turn = 0;   // close enough, stop turning
+                } else {
+                    // Turn faster when far away, slower when close. Never faster than the max.
+                    turn = SNAP_YAW_SIGN * SNAP_KP * angleError;
+                    turn = Math.max(-SNAP_MAX_POWER, Math.min(SNAP_MAX_POWER, turn));
+                }
+            }
 
             // Mix the three movements into a power for each wheel.
             double frontLeftPower = forward + strafe + turn;
@@ -192,103 +188,95 @@ public class DriveMode extends LinearOpMode {
             backRightDrive.setPower(backRightPower);
 
             // ---------- SHOOTER ----------
-            // One tap of Y or X (driver 2) changes the speed by 0.05.
+            // One tap of Y or X (driver 2) changes the setting by 0.01.
             if (gamepad2.y && !yWasPressed) {
-                shooterPower = Math.min(1.0, Math.round((shooterPower + 0.05) * 100) / 100.0);
+                shooterSetting = Math.min(1.0, Math.round((shooterSetting + 0.01) * 100) / 100.0);
             }
             if (gamepad2.x && !xWasPressed) {
-                shooterPower = Math.max(0.2, Math.round((shooterPower - 0.05) * 100) / 100.0);
+                shooterSetting = Math.max(0.2, Math.round((shooterSetting - 0.01) * 100) / 100.0);
             }
             yWasPressed = gamepad2.y;
             xWasPressed = gamepad2.x;
 
             boolean shooterStop = gamepad1.b || gamepad2.b;   // emergency stop
-            double shooterSetting = TuningConfig.overrideShooterPower ? TuningConfig.shooterPower : shooterPower;
-            // The shooter holds a steady SPEED using its encoders. 1.0 means full speed (shooterMaxTps).
-            flywheel.spinTo(shooterStop ? 0.0 : shooterSetting * TuningConfig.shooterMaxTps);
+            double shooterTarget = shooterStop ? 0.0 : shooterSetting * SHOOTER_MAX_TPS;
+            // *** SHOOTER PIDF ***
+            // Both motors turn the SAME flywheel, so we measure its speed once and give BOTH motors the SAME power.
+            // (The SDK's setVelocity runs a separate controller inside each motor, and the two fought each other.)
+            double shooterSpeed = (shooter1.getVelocity() + shooter2.getVelocity()) / 2.0;   // average of both encoders
+            double shooterError = shooterTarget - shooterSpeed;   // + means too slow, - means too fast
+            double dt = shooterTimer.seconds();                   // seconds since last loop
+            shooterTimer.reset();
+
+            // I: add up the error over time, but only when close to the target (see SHOOTER_I_ZONE).
+            if (Math.abs(shooterError) < SHOOTER_I_ZONE) {
+                shooterIntegral += shooterError * dt;
+            } else {
+                shooterIntegral = 0;
+            }
+            // D: how fast the error is changing.
+            double shooterDerivative = (dt > 0) ? (shooterError - shooterLastError) / dt : 0;
+            shooterLastError = shooterError;
+
+            double shooterPower = SHOOTER_F * shooterTarget          // F: the power we expect this speed needs
+                                + SHOOTER_P * shooterError           // P: push harder the further off we are
+                                + SHOOTER_I * shooterIntegral        // I: fix a small error that won't go away
+                                + SHOOTER_D * shooterDerivative;     // D: resist fast changes
+            if (shooterTarget == 0) {
+                shooterPower = 0;        // stopped: no power, and forget the old I
+                shooterIntegral = 0;
+            }
+            shooterPower = Range.clip(shooterPower, 0, 1);   // motors only take 0 to 1 (we never drive it backward)
+            shooter1.setPower(shooterPower);
+            shooter2.setPower(shooterPower);
+
+            boolean shooterReady = shooterTarget > 0 && Math.abs(shooterError) <= SHOOTER_READY_TPS;
 
             // ---------- INTAKE and WINDMILL ----------
-            intake.setPower(gamepad2.a ? TuningConfig.intakePower : 0.0);
-            windmill.setPower(gamepad2.left_bumper ? TuningConfig.windmillPower : 0.0);
-
-                //----------- Outtake Function -----------
-                if (gamepad2.dpad_down){
-                    intake.setDirection(DcMotor.Direction.REVERSE);
-                    windmill.setDirection(DcMotor.Direction.REVERSE);
-
-                    intake.setPower(1);
-                    windmill.setPower(1);
-                }
-                else if (gamepad2.a) {
-                    intake.setDirection(DcMotor.Direction.FORWARD);
-                    windmill.setDirection(DcMotor.Direction.FORWARD);
-
-                    intake.setPower(1);
-                }
-
-                // ---------- BAR SERVO ----------
-                if (gamepad2.dpad_right) {
-                    barServo.setPosition(0.0);
-                }
-                else if (gamepad2.dpad_left) {
-                    barServo.setPosition(0.2);
-                }
-                else if (gamepad2.dpad_up) {
-                    barServo.setPosition(0.4);
-                }
-            // ---------- LIMELIGHT (settings come from TuningConfig) ----------
-            if (TuningConfig.limelightPipeline != pipelineInUse) {
-                pipelineInUse = TuningConfig.limelightPipeline;
-                limelight.pipelineSwitch(pipelineInUse);
+            if (gamepad2.dpad_down) {
+                // Outtake: run both backward.
+                intake.setPower(-INTAKE_POWER);
+                windmill.setPower(-WINDMILL_POWER);
+            } else {
+                intake.setPower(gamepad2.a ? INTAKE_POWER : 0.0);
+                windmill.setPower(gamepad2.left_bumper ? WINDMILL_POWER : 0.0);
             }
-            if (TuningConfig.limelightPollHz != pollRateInUse) {
-                pollRateInUse = TuningConfig.limelightPollHz;
-                limelight.setPollRateHz(Math.max(1, Math.min(250, pollRateInUse)));
+
+            // ---------- BAR SERVO ----------
+            if (gamepad2.dpad_right) {
+                barServo.setPosition(0.0);
+            } else if (gamepad2.dpad_left) {
+                barServo.setPosition(0.2);
+            } else if (gamepad2.dpad_up) {
+                barServo.setPosition(BAR_TOP);
             }
-            LLResult camera = limelight.getLatestResult();
-            boolean seesTarget = camera != null && camera.isValid();
 
             // ---------- WHAT THE DRIVERS SEE ----------
-            Pose2D position = pinpoint.getPosition();
-            telemetry.addData("Shooter", shooterStop ? "E-STOP" : (flywheel.isReady() ? "READY" : "spooling..."));
+            telemetry.addData("Shooter", shooterStop ? "E-STOP" : (shooterReady ? "READY" : "spooling..."));
             telemetry.addData("Shooter setting", "%.2f", shooterSetting);
-            telemetry.addData("Shooter speed target / actual", "%.0f / %.0f", flywheel.getTarget(), flywheel.getVelocity1());
-            telemetry.addData("Position x / y (in)", "%.1f / %.1f",
-                    position.getX(DistanceUnit.INCH), position.getY(DistanceUnit.INCH));
+            telemetry.addData("Shooter target / actual", "%.0f / %.0f", shooterTarget, shooterSpeed);
+            telemetry.addData("Shooter1 / Shooter2 actual", "%.0f / %.0f",
+                    shooter1.getVelocity(), shooter2.getVelocity());
+            telemetry.addData("Shooter power", "%.3f", shooterPower);
             telemetry.addData("Angle (deg)", "%.1f", heading);
-            telemetry.addData("Corner reset", inCorner);
-            telemetry.addData("Limelight sees target", seesTarget);
-            telemetry.addData("Corner", inCorner ? "IN CORNER - press X" : "not in corner");
-            cornerShot.addPositionTelemetry();
+            telemetry.addData("Snap turn", snapping ? "going to " + snapAngle : "off");
+            telemetry.addData("Bar servo position", "%.2f", barServo.getPosition());
+
+            // ---------- DRIFT CHECK ----------
+            // Sticks: with hands OFF the controller these should all read 0.00. If not, that stick drifts.
+            telemetry.addData("Stick fwd / strafe / turn", "%.2f / %.2f / %.2f", forward, strafe, turn);
+            // Powers we asked for, and how fast each wheel actually turns (ticks/sec).
+            // Driving straight forward, all four speeds should be about the same. A slow one is the suspect.
+            telemetry.addData("Power  FL / FR", "%.2f / %.2f", frontLeftPower, frontRightPower);
+            telemetry.addData("Power  BL / BR", "%.2f / %.2f", backLeftPower, backRightPower);
+            telemetry.addData("Wheel speed FL / FR", "%.0f / %.0f",
+                    frontLeftDrive.getVelocity(), frontRightDrive.getVelocity());
+            telemetry.addData("Wheel speed BL / BR", "%.0f / %.0f",
+                    backLeftDrive.getVelocity(), backRightDrive.getVelocity());
             telemetry.update();
         }
 
-        flywheel.stop();
+        shooter1.setPower(0);
+        shooter2.setPower(0);
     }
-        telemetry.addData("Status", "Ready. Press START.");
-        telemetry.update();
-        waitForStart();
-
-        while (opModeIsActive()) {
-            boolean inCorner = cornerShot.inCorner();
-
-            if (inCorner && gamepad1.x && !cornerShot.hasShootingSpot()) {
-                cornerShot.resetPose();   // measuring mode: reset only, no driving or shooting
-                telemetry.addData("Last corner shot", "reset only (no shooting spot set yet)");
-            } else if (inCorner && gamepad1.x) {
-                cornerShot.resetPose();
-                boolean ok = cornerShot.driveToShootingSpot() && cornerShot.shoot();
-                cornerShot.stop();
-                telemetry.addData("Last corner shot", ok ? "done" : "CANCELLED");
-            }
-
-
-            telemetry.addData("Corner", inCorner ? "IN CORNER - press X" : "not in corner");
-            cornerShot.addPositionTelemetry();
-            telemetry.update();
-        }
-        cornerShot.stop();
-
-    }
-
 }
