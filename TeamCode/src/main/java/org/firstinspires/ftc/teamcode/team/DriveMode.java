@@ -39,7 +39,7 @@ public class DriveMode extends LinearOpMode {
     //               Then raise P until it gets there fast without overshooting. Leave I and D at 0 unless needed.
     /** F: power needed per tick/sec of speed. Full power (1.0) gave 1860 ticks/sec (measured 2026-12-01), so F = 1 / 1860. */
     public static double SHOOTER_F = 0.00065;
-    /** P: extra power per tick/sec we are too slow. 0.0005 means 100 ticks/sec slow adds 0.05 power. */
+    /** P: extra power per tick/sec we are too slow. 0.0005 means 100 ticks/sec slow adds 0.01 power. */
     public static double SHOOTER_P = 0.0005;
     public static double SHOOTER_I = 0;
     public static double SHOOTER_D = 0;
@@ -61,7 +61,8 @@ public class DriveMode extends LinearOpMode {
     public static double SNAP_KP = 0.03;           // turn power per degree of error
     public static double SNAP_MAX_POWER = 0.6;
     public static double SNAP_DONE_DEG = 1.5;      // close enough, stop turning
-    public static double SNAP_YAW_SIGN = 1;        // flip to -1 if it turns away from the target
+    public static double SNAP_YAW_SIGN = 1;
+    public static double BAR_TOP = .95;// flip to -1 if it turns away from the target
 
     // ---- Drive motors ----
     /** false = plain power (how it has always run). true = each wheel uses its encoder to hold its speed,
@@ -187,12 +188,12 @@ public class DriveMode extends LinearOpMode {
             backRightDrive.setPower(backRightPower);
 
             // ---------- SHOOTER ----------
-            // One tap of Y or X (driver 2) changes the setting by 0.05.
+            // One tap of Y or X (driver 2) changes the setting by 0.01.
             if (gamepad2.y && !yWasPressed) {
-                shooterSetting = Math.min(1.0, Math.round((shooterSetting + 0.05) * 100) / 100.0);
+                shooterSetting = Math.min(1.0, Math.round((shooterSetting + 0.01) * 100) / 100.0);
             }
             if (gamepad2.x && !xWasPressed) {
-                shooterSetting = Math.max(0.2, Math.round((shooterSetting - 0.05) * 100) / 100.0);
+                shooterSetting = Math.max(0.2, Math.round((shooterSetting - 0.01) * 100) / 100.0);
             }
             yWasPressed = gamepad2.y;
             xWasPressed = gamepad2.x;
@@ -247,7 +248,7 @@ public class DriveMode extends LinearOpMode {
             } else if (gamepad2.dpad_left) {
                 barServo.setPosition(0.2);
             } else if (gamepad2.dpad_up) {
-                barServo.setPosition(0.4);
+                barServo.setPosition(BAR_TOP);
             }
 
             // ---------- WHAT THE DRIVERS SEE ----------
