@@ -246,9 +246,9 @@ public class DriveMode extends LinearOpMode {
 
             // ---------- BAR SERVO ----------
             if (gamepad2.dpad_right) {
-                barServo.setPosition(0.0);
+                barServo.setPosition(BAR_MIDDLE);
             } else if (gamepad2.dpad_left) {
-                barServo.setPosition(0.2);
+                barServo.setPosition(BAR_BOTTOM);
             } else if (gamepad2.dpad_up) {
                 barServo.setPosition(BAR_TOP);
             }
