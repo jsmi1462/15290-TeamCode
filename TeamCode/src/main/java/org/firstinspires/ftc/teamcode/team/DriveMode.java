@@ -62,7 +62,9 @@ public class DriveMode extends LinearOpMode {
     public static double SNAP_MAX_POWER = 0.6;
     public static double SNAP_DONE_DEG = 1.5;      // close enough, stop turning
     public static double SNAP_YAW_SIGN = 1;
-    public static double BAR_TOP = .95;// flip to -1 if it turns away from the target
+    public static double BAR_TOP = 0.95;// flip to -1 if it turns away from the target
+    public static double BAR_MIDDLE = 0.7;
+    public static double BAR_BOTTOM = 0.6;
 
     // ---- Drive motors ----
     /** false = plain power (how it has always run). true = each wheel uses its encoder to hold its speed,
