@@ -1,5 +1,9 @@
 package org.firstinspires.ftc.teamcode.team;
 
+import static org.firstinspires.ftc.teamcode.team.DriveMode.SHOOTER_I_ZONE;
+import static org.firstinspires.ftc.teamcode.team.DriveMode.SHOOTER_MAX_TPS;
+import static org.firstinspires.ftc.teamcode.team.DriveMode.SHOOTER_READY_TPS;
+
 import com.acmerobotics.dashboard.config.Config;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
@@ -29,10 +33,10 @@ public class AutoUp extends LinearOpMode {
 
     // ======================= CONFIG =======================
     // ---- Shooter PIDF (the SDK's built-in velocity controller, see setVelocityPIDFCoefficients below) ----
-    public static double SHOOTER_P = 1.17025;
-    public static double SHOOTER_I = 0.117025;
+    public static double SHOOTER_P = 0.0016;
+    public static double SHOOTER_I = 0;
     public static double SHOOTER_D = 0;
-    public static double SHOOTER_F = 17.6;   // = 32767 / 1860, our measured top speed at full power (2026-12-01)
+    public static double SHOOTER_F = 0.00055;   // = 32767 / 1860, our measured top speed at full power (2026-12-01)
     /** Shooter speed in encoder ticks per second. (Was 0.31 x 2800.) */
     public static double SHOOTER_VELOCITY = 868;
     /** How long to let the shooter spin up before driving. */
@@ -62,6 +66,14 @@ public class AutoUp extends LinearOpMode {
     private double startHeadingRad;   // the heading forward()/strafeLeft() try to keep
     private boolean aborted = false;  // once true, every later move is skipped
 
+
+    double shooterSetting = 0.38;        // 0.2 = 20% speed. Driver 2 raises or lowers it.
+    double shooterIntegral = 0;         // PIDF "I": error added up over time
+    double shooterLastError = 0;
+    ElapsedTime shooterTimer = new ElapsedTime();
+
+    ElapsedTime fullTimer = new ElapsedTime();
+
     // ======================= THE PATH =======================
     @Override
     public void runOpMode() {
@@ -74,25 +86,66 @@ public class AutoUp extends LinearOpMode {
         shooter2.setVelocity(SHOOTER_VELOCITY);
         waitAndShowShooter("Spinning up", SPIN_UP_SECONDS);
 
-        forward(3);
-        strafeLeft(3);
-        leftTurn(33);
-
         // Shoot: feed the balls into the spinning shooter.
-        windmill.setPower(1);
-        intake.setPower(1);
-        waitAndShowShooter("Feeding", FEED_SECONDS);
-        windmill.setPower(0);
-        intake.setPower(0);
 
-        leftTurn(50);
-        forward(80);
-        strafeLeft(15);
+        // OLD SHOOTING:
+        // windmill.setPower(1);
+        // waitAndShowShooter("Feeding", FEED_SECONDS);
+        // windmill.setPower(0);
 
-        // Stop everything.
-        stopDrive();
-        shooter1.setVelocity(0);
-        shooter2.setVelocity(0);
+        // NEW SHOOTING:
+        double shooterTarget = shooterSetting * SHOOTER_MAX_TPS;
+        // *** SHOOTER PIDF ***
+        // Both motors turn the SAME flywheel, so we measure its speed once and give BOTH motors the SAME power.
+        // (The SDK's setVelocity runs a separate controller inside each motor, and the two fought each other.)
+        double shooterSpeed = (shooter1.getVelocity() + shooter2.getVelocity()) / 2.0;   // average of both encoders
+        double shooterError = shooterTarget - shooterSpeed;   // + means too slow, - means too fast
+        double dt = shooterTimer.seconds();                   // seconds since last loop
+        shooterTimer.reset();
+
+        // I: add up the error over time, but only when close to the target (see SHOOTER_I_ZONE).
+        if (Math.abs(shooterError) < SHOOTER_I_ZONE) {
+            shooterIntegral += shooterError * dt;
+        } else {
+            shooterIntegral = 0;
+        }
+        // D: how fast the error is changing.
+        double shooterDerivative = (dt > 0) ? (shooterError - shooterLastError) / dt : 0;
+        shooterLastError = shooterError;
+
+        double shooterPower = SHOOTER_F * shooterTarget          // F: the power we expect this speed needs
+                + SHOOTER_P * shooterError           // P: push harder the further off we are
+                + SHOOTER_I * shooterIntegral        // I: fix a small error that won't go away
+                + SHOOTER_D * shooterDerivative;     // D: resist fast changes
+        if (shooterTarget == 0) {
+            shooterPower = 0;        // stopped: no power, and forget the old I
+            shooterIntegral = 0;
+        }
+        shooterPower = Range.clip(shooterPower, 0, 1);   // motors only take 0 to 1 (we never drive it backward)
+
+        boolean shooterReady = shooterTarget > 0 && Math.abs(shooterError) <= SHOOTER_READY_TPS;
+
+        if (shooterReady) {
+            shooter1.setPower(shooterPower);
+            shooter2.setPower(shooterPower);
+        }
+
+        while (opModeIsActive()) {
+            telemetry.addData("Seconds timer", fullTimer.seconds());
+            telemetry.update();
+            
+            if (fullTimer.seconds() > 10) {
+                forward(27);
+                strafeLeft(42);
+                forward(50);
+
+                // Stop everything.
+                stopDrive();
+                shooter1.setVelocity(0);
+                shooter2.setVelocity(0);
+            }
+
+        }
     }
 
     // ======================= SETUP =======================

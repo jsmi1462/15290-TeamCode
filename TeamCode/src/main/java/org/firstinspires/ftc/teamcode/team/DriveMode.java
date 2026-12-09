@@ -122,7 +122,7 @@ public class DriveMode extends LinearOpMode {
         shooter2.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
 
         intake.setDirection(DcMotor.Direction.FORWARD);
-        windmill.setDirection(DcMotor.Direction.FORWARD);
+        //windmill.setDirection(DcMotor.Direction.FORWARD);
 
         // Pinpoint setup (same as AutoUp). We do NOT reset it, so the heading carries over from auto.
         pinpoint.setOffsets(-84.0, -168.0, DistanceUnit.MM);
