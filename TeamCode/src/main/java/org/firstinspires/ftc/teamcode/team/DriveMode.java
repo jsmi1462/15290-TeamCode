@@ -131,6 +131,7 @@ public class DriveMode extends LinearOpMode {
                 GoBildaPinpointDriver.EncoderDirection.FORWARD,
                 GoBildaPinpointDriver.EncoderDirection.FORWARD);
 
+        barServo.setPosition(0);
         telemetry.addData("Status", "Initialized. Press START.");
         telemetry.update();
         waitForStart();
@@ -245,9 +246,9 @@ public class DriveMode extends LinearOpMode {
             }
 
             // ---------- BAR SERVO ----------
-            if (gamepad2.dpad_right) {
+            if (gamepad2.dpad_left) {
                 barServo.setPosition(BAR_MIDDLE);
-            } else if (gamepad2.dpad_left) {
+            } else if (gamepad2.dpad_right) {
                 barServo.setPosition(BAR_BOTTOM);
             } else if (gamepad2.dpad_up) {
                 barServo.setPosition(BAR_TOP);
