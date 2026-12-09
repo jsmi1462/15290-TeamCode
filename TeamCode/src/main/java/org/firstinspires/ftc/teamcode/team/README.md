@@ -8,7 +8,7 @@ it is in the class you are looking at, not hidden in a helper somewhere else.
 | File | What it is | Driver Station name |
 |---|---|---|
 | `DriveMode.java` | The TeleOp the drivers use in matches. Driving, snap turn, shooter, intake, windmill, bar. | DriveMode |
-| `AutoUp.java` | Autonomous: spin up the shooter, drive, shoot, drive away. Everything it needs is in this one file. | Autonomous Up |
+| `AutoUp.java` | Autonomous: run the shooter, feed each ball when the flywheel is READY, then drive away. Everything it needs is in this one file. | Autonomous Up |
 | `AutoDown.java` | Autonomous: drive only. Still uses `BaseAuto` (not cleaned up yet). | Autonomous Down |
 | `BaseAuto.java` | Old shared drive code. Only `AutoDown` uses it. | (none) |
 | `TestBar.java` | Test for the bar servo: dpad up / right / left = 0.0 / 0.5 / 1.0. | TestBar |
@@ -51,7 +51,7 @@ Things that are normal:
 - Power never goes below 0, so an overshoot comes back down slowly (the flywheel coasts).
 - `SHOOTER_MAX_TPS` is 1750, a little under the 1860 top speed, so every setting from 0.2 to 1.0 is reachable.
 
-`AutoUp` still uses the SDK's `setVelocity()` on both motors. Once `DriveMode` is tuned, copy the same loop into it.
+`AutoUp` now runs the same hand-written PIDF loop (its own copy of the numbers, in its CONFIG section). The intake and transfer (`windmill` motor) run together, and only while the flywheel is READY.
 
 ## Known problems (as of 2026-12-01)
 

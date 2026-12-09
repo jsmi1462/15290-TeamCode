@@ -1,9 +1,5 @@
 package org.firstinspires.ftc.teamcode.team;
 
-import static org.firstinspires.ftc.teamcode.team.DriveMode.SHOOTER_I_ZONE;
-import static org.firstinspires.ftc.teamcode.team.DriveMode.SHOOTER_MAX_TPS;
-import static org.firstinspires.ftc.teamcode.team.DriveMode.SHOOTER_READY_TPS;
-
 import com.acmerobotics.dashboard.config.Config;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
@@ -20,7 +16,9 @@ import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 /*
  * AUTONOMOUS UP
  *
- * Spin up the shooter, drive to the shooting spot, shoot, then drive away.
+ * Run the shooter for SHOOT_SECONDS, then drive away.
+ * While shooting, the intake and transfer feed the balls up ONLY when the flywheel is up to speed (READY).
+ * Everything runs by itself: no buttons.
  * The whole path is in runOpMode() at the bottom. Each line finishes before the next one starts.
  * Distances are inches measured from where that move begins.
  *
@@ -32,17 +30,31 @@ import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 public class AutoUp extends LinearOpMode {
 
     // ======================= CONFIG =======================
-    // ---- Shooter PIDF (the SDK's built-in velocity controller, see setVelocityPIDFCoefficients below) ----
+    // ---- Shooter PIDF (our own, in the shooting loop in runOpMode). Same numbers as DriveMode. ----
+    /** F: power needed per tick/sec of speed. Full power (1.0) gave 1860 ticks/sec (measured 2026-12-01), so F = 1 / 1860. */
+    public static double SHOOTER_F = 0.00055;
+    /** P: extra power per tick/sec we are too slow. */
     public static double SHOOTER_P = 0.0016;
     public static double SHOOTER_I = 0;
     public static double SHOOTER_D = 0;
-    public static double SHOOTER_F = 0.00055;   // = 32767 / 1860, our measured top speed at full power (2026-12-01)
-    /** Shooter speed in encoder ticks per second. (Was 0.31 x 2800.) */
-    public static double SHOOTER_VELOCITY = 868;
-    /** How long to let the shooter spin up before driving. */
-    public static double SPIN_UP_SECONDS = 3;
-    /** How long to run the intake and windmill to feed the balls. */
-    public static double FEED_SECONDS = 3;
+    /** I only adds up when we are this close (ticks/sec) to the target, so it can't build up during spin-up and overshoot. */
+    public static double SHOOTER_I_ZONE = 100;
+    /** Shooter speed (ticks/sec) for a setting of 1.0. Speed = setting x this. Same as DriveMode. */
+    public static double SHOOTER_MAX_TPS = 1750;
+    /** Shooter setting for this auto, like the driver's setting in DriveMode. 0.38 x 1750 = 665 ticks/sec. */
+    public static double SHOOTER_SETTING = 0.38;
+    /** "READY" shows when the flywheel is within this many ticks/sec of the target. */
+    public static double SHOOTER_READY_TPS = 50;
+    /** How long (seconds after PLAY) to run the shooter before driving away. */
+    public static double SHOOT_SECONDS = 10;
+    /** Transfer power while feeding balls up into the flywheel (same as DriveMode's WINDMILL_POWER). */
+    public static double TRANSFER_POWER = 1.0;
+    /** Intake power while feeding. The intake has to run WITH the transfer to push balls up the ramp. (Same as DriveMode.) */
+    public static double INTAKE_POWER = 1.0;
+    /** How long each feed pulse runs the intake and transfer: about long enough to send ONE ball. */
+    public static double FEED_PULSE_SECONDS = 0.25;
+    /** The flywheel must stay READY this long before the next pulse, so the PID's swing after a shot has settled. */
+    public static double SETTLE_SECONDS = 0.5;
 
     // ---- Driving ----
     public static double DRIVE_POWER = 0.3;            // wheel power while moving (0 to 1)
@@ -66,86 +78,112 @@ public class AutoUp extends LinearOpMode {
     private double startHeadingRad;   // the heading forward()/strafeLeft() try to keep
     private boolean aborted = false;  // once true, every later move is skipped
 
-
-    double shooterSetting = 0.38;        // 0.2 = 20% speed. Driver 2 raises or lowers it.
-    double shooterIntegral = 0;         // PIDF "I": error added up over time
-    double shooterLastError = 0;
-    ElapsedTime shooterTimer = new ElapsedTime();
-
-    ElapsedTime fullTimer = new ElapsedTime();
-
     // ======================= THE PATH =======================
     @Override
     public void runOpMode() {
         initRobot();
         waitForStart();
+        ElapsedTime fullTimer = new ElapsedTime();   // starts counting at PLAY
         rememberHeading();
 
-        // Spin up the shooter. It keeps spinning until the end of the auto.
-        shooter1.setVelocity(SHOOTER_VELOCITY);
-        shooter2.setVelocity(SHOOTER_VELOCITY);
-        waitAndShowShooter("Spinning up", SPIN_UP_SECONDS);
+        // ---------- SHOOT ----------
+        // Things the shooter PIDF remembers between loops.
+        double shooterIntegral = 0;         // PIDF "I": error added up over time
+        double shooterLastError = 0;        // PIDF "D": last loop's error, to see how fast it changes
+        ElapsedTime shooterTimer = new ElapsedTime();   // time between loops, for I and D
 
-        // Shoot: feed the balls into the spinning shooter.
-
-        // OLD SHOOTING:
-        // windmill.setPower(1);
-        // waitAndShowShooter("Feeding", FEED_SECONDS);
-        // windmill.setPower(0);
-
-        // NEW SHOOTING:
-        double shooterTarget = shooterSetting * SHOOTER_MAX_TPS;
-        // *** SHOOTER PIDF ***
-        // Both motors turn the SAME flywheel, so we measure its speed once and give BOTH motors the SAME power.
-        // (The SDK's setVelocity runs a separate controller inside each motor, and the two fought each other.)
-        double shooterSpeed = (shooter1.getVelocity() + shooter2.getVelocity()) / 2.0;   // average of both encoders
-        double shooterError = shooterTarget - shooterSpeed;   // + means too slow, - means too fast
-        double dt = shooterTimer.seconds();                   // seconds since last loop
-        shooterTimer.reset();
-
-        // I: add up the error over time, but only when close to the target (see SHOOTER_I_ZONE).
-        if (Math.abs(shooterError) < SHOOTER_I_ZONE) {
-            shooterIntegral += shooterError * dt;
-        } else {
-            shooterIntegral = 0;
-        }
-        // D: how fast the error is changing.
-        double shooterDerivative = (dt > 0) ? (shooterError - shooterLastError) / dt : 0;
-        shooterLastError = shooterError;
-
-        double shooterPower = SHOOTER_F * shooterTarget          // F: the power we expect this speed needs
-                + SHOOTER_P * shooterError           // P: push harder the further off we are
-                + SHOOTER_I * shooterIntegral        // I: fix a small error that won't go away
-                + SHOOTER_D * shooterDerivative;     // D: resist fast changes
-        if (shooterTarget == 0) {
-            shooterPower = 0;        // stopped: no power, and forget the old I
-            shooterIntegral = 0;
-        }
-        shooterPower = Range.clip(shooterPower, 0, 1);   // motors only take 0 to 1 (we never drive it backward)
-
-        boolean shooterReady = shooterTarget > 0 && Math.abs(shooterError) <= SHOOTER_READY_TPS;
-
-        if (shooterReady) {
-            shooter1.setPower(shooterPower);
-            shooter2.setPower(shooterPower);
-        }
+        // Things the feeder remembers between loops.
+        boolean feeding = false;                       // true while a feed pulse is running
+        ElapsedTime feedTimer = new ElapsedTime();     // how long the current pulse has run
+        ElapsedTime readyTimer = new ElapsedTime();    // how long the flywheel has stayed READY without a break
+        int pulses = 0;                                // how many feed pulses so far (for telemetry)
 
         while (opModeIsActive()) {
-            telemetry.addData("Seconds timer", fullTimer.seconds());
-            telemetry.update();
-            
-            if (fullTimer.seconds() > 10) {
-                forward(27);
-                strafeLeft(42);
-                forward(50);
+            double shooterTarget = SHOOTER_SETTING * SHOOTER_MAX_TPS;
+            // *** SHOOTER PIDF ***
+            // Both motors turn the SAME flywheel, so we measure its speed once and give BOTH motors the SAME power.
+            // (The SDK's setVelocity runs a separate controller inside each motor, and the two fought each other.)
+            double shooterSpeed = (shooter1.getVelocity() + shooter2.getVelocity()) / 2.0;   // average of both encoders
+            double shooterError = shooterTarget - shooterSpeed;   // + means too slow, - means too fast
+            double dt = shooterTimer.seconds();                   // seconds since last loop
+            shooterTimer.reset();
 
-                // Stop everything.
-                stopDrive();
-                shooter1.setVelocity(0);
-                shooter2.setVelocity(0);
+            // I: add up the error over time, but only when close to the target (see SHOOTER_I_ZONE).
+            if (Math.abs(shooterError) < SHOOTER_I_ZONE) {
+                shooterIntegral += shooterError * dt;
+            } else {
+                shooterIntegral = 0;
             }
+            // D: how fast the error is changing.
+            double shooterDerivative = (dt > 0) ? (shooterError - shooterLastError) / dt : 0;
+            shooterLastError = shooterError;
 
+            double shooterPower = SHOOTER_F * shooterTarget          // F: the power we expect this speed needs
+                    + SHOOTER_P * shooterError           // P: push harder the further off we are
+                    + SHOOTER_I * shooterIntegral        // I: fix a small error that won't go away
+                    + SHOOTER_D * shooterDerivative;     // D: resist fast changes
+            if (shooterTarget == 0) {
+                shooterPower = 0;        // stopped: no power, and forget the old I
+                shooterIntegral = 0;
+            }
+            shooterPower = Range.clip(shooterPower, 0, 1);   // motors only take 0 to 1 (we never drive it backward)
+
+            // Send the power EVERY loop (same as DriveMode). "Ready" is only for telemetry.
+            shooter1.setPower(shooterPower);
+            shooter2.setPower(shooterPower);
+
+            boolean shooterReady = shooterTarget > 0 && Math.abs(shooterError) <= SHOOTER_READY_TPS;
+
+            // *** FEED ONE BALL AT A TIME ***
+            // The intake pushes balls up the ramp and the transfer (roller column) lifts them into the flywheel.
+            // (The transfer motor is still named "windmill" in the Robot Configuration, from an old design.)
+            //
+            // Each shot slows the flywheel. The PID then pushes hard, and the speed swings UP past the target.
+            // If we fed while it was swinging, the next ball got shot too hard. So:
+            //   1. Wait until the flywheel has stayed READY for SETTLE_SECONDS (the swing is over).
+            //   2. Run a short pulse (FEED_PULSE_SECONDS), about one ball.
+            //   3. Stop, and go back to step 1.
+            if (!shooterReady) {
+                readyTimer.reset();          // not ready: the "stayed ready" clock starts over
+            }
+            if (!feeding && readyTimer.seconds() >= SETTLE_SECONDS) {
+                feeding = true;              // settled: start a pulse
+                feedTimer.reset();
+                pulses++;
+            }
+            if (feeding && (feedTimer.seconds() >= FEED_PULSE_SECONDS || !shooterReady)) {
+                feeding = false;             // pulse is over, or the ball was shot (the flywheel slowed down)
+                readyTimer.reset();          // make the next ball wait the full settle time
+            }
+            windmill.setPower(feeding ? TRANSFER_POWER : 0.0);
+            intake.setPower(feeding ? INTAKE_POWER : 0.0);
+
+            telemetry.addData("Step", "Shooting  %.1f of %.1f s", fullTimer.seconds(), SHOOT_SECONDS);
+            telemetry.addData("Shooter", feeding ? "FEEDING" : (shooterReady ? "READY - settling" : "spooling..."));
+            telemetry.addData("Feed pulses", pulses);
+            telemetry.addData("Shooter target / actual", "%.0f / %.0f", shooterTarget, shooterSpeed);
+            telemetry.addData("Shooter power", "%.3f", shooterPower);
+            telemetry.update();
+
+            // When time is up, leave the shooting loop and drive (below).
+            if (fullTimer.seconds() > SHOOT_SECONDS) {
+                break;
+            }
         }
+
+        windmill.setPower(0);   // done shooting: stop the transfer and intake before driving
+        intake.setPower(0);
+
+        // ---------- DRIVE AWAY ----------
+        // The shooter keeps its last power while driving (the PIDF only runs in the loop above).
+        forward(27);
+        strafeLeft(42);
+        forward(50);
+
+        // Stop everything.
+        stopDrive();
+        shooter1.setPower(0);
+        shooter2.setPower(0);
     }
 
     // ======================= SETUP =======================
@@ -169,18 +207,22 @@ public class AutoUp extends LinearOpMode {
         shooter2 = hardwareMap.get(DcMotorEx.class, "shooter2");
         shooter1.setDirection(DcMotor.Direction.FORWARD);
         shooter2.setDirection(DcMotor.Direction.REVERSE);
-        // RUN_USING_ENCODER = the motor uses its encoder to hold the speed we ask for with setVelocity().
-        shooter1.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        shooter2.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        // *** SHOOTER PIDF: this is the ONLY place the PIDF numbers go to the motors. ***
-        shooter1.setVelocityPIDFCoefficients(SHOOTER_P, SHOOTER_I, SHOOTER_D, SHOOTER_F);
-        shooter2.setVelocityPIDFCoefficients(SHOOTER_P, SHOOTER_I, SHOOTER_D, SHOOTER_F);
+        // RUN_WITHOUT_ENCODER = the motor just takes the power we give it. Our PIDF in the shooting loop
+        // decides that power. (The encoders still count, so we can still read the speed.)
+        shooter1.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        shooter2.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
 
-        // ---- Intake and windmill ----
+        // ---- Intake and transfer ----
+        // intake = picks balls up off the floor, and pushes them up the ramp into the transfer when shooting.
+        // windmill = the TRANSFER (roller column that lifts balls to the flywheel). The name is left over
+        //            from an old design; it must match the Robot Configuration, so don't rename it here.
         intake = hardwareMap.get(DcMotor.class, "intake");
         windmill = hardwareMap.get(DcMotor.class, "windmill");
         intake.setDirection(DcMotor.Direction.FORWARD);
         windmill.setDirection(DcMotor.Direction.FORWARD);
+        // BRAKE = stop right away at power 0 instead of coasting, so a feed pulse doesn't push an extra ball.
+        intake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        windmill.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
         // ---- Pinpoint (tells us where we are and which way we face) ----
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, "pinpoint");
@@ -194,19 +236,6 @@ public class AutoUp extends LinearOpMode {
 
         telemetry.addData(">", "Robot Ready.  Press Play.");
         telemetry.update();
-    }
-
-    // ======================= SHOOTER =======================
-    /** Wait `seconds` while showing the shooter's target and actual speeds. */
-    private void waitAndShowShooter(String what, double seconds) {
-        ElapsedTime timer = new ElapsedTime();
-        while (opModeIsActive() && timer.seconds() < seconds) {
-            telemetry.addData("Step", "%s  %.1f of %.1f s", what, timer.seconds(), seconds);
-            telemetry.addData("Shooter target", "%.0f", SHOOTER_VELOCITY);
-            telemetry.addData("Shooter1 / Shooter2 actual", "%.0f / %.0f",
-                    shooter1.getVelocity(), shooter2.getVelocity());
-            telemetry.update();
-        }
     }
 
     // ======================= DRIVING =======================
