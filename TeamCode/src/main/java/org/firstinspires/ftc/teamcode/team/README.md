@@ -53,6 +53,8 @@ Things that are normal:
 
 `AutoUp` now runs the same hand-written PIDF loop (its own copy of the numbers, in its CONFIG section). The intake and transfer (`windmill` motor) feed in short pulses. A pulse starts only after the flywheel has stayed within `FEED_START_TPS` of the target for `SETTLE_SECONDS`. When a pulse starts, the shooter gets `FEED_BOOST` extra power for `FEED_BOOST_SECONDS`, so it is ready for the ball hitting it (the PID alone only reacts after the flywheel has slowed down).
 
+`DriveMode` has the same auto-feed: driver 2 holds **right bumper**. It has its own copy of the feed numbers in its CONFIG section. A, left bumper and dpad down still work by hand.
+
 ## Known problems (as of 2026-12-01)
 
 - **TeleOp drifts left** while driving forward. The sticks read 0.00 at rest, so it is not stick drift.
