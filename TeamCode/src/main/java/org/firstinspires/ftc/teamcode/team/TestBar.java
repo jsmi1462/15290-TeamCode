@@ -18,15 +18,15 @@ public class TestBar extends LinearOpMode {
         while (opModeIsActive()) {
             
             if (gamepad2.dpad_up) {
-                barServo.setPosition(0.95);
+                barServo.setPosition(0.2);
             }
 
             else if (gamepad2.dpad_right) {
-                barServo.setPosition(0.6);
+                barServo.setPosition(0.3);
             }
 
             else if (gamepad2.dpad_left) {
-                barServo.setPosition(0.7);
+                barServo.setPosition(0.5);
             }
             telemetry.addData("Servo Position", "%.1f", barServo.getPosition());
             telemetry.update();

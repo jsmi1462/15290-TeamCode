@@ -131,7 +131,7 @@ public class DriveMode extends LinearOpMode {
                 GoBildaPinpointDriver.EncoderDirection.FORWARD,
                 GoBildaPinpointDriver.EncoderDirection.FORWARD);
 
-        barServo.setPosition(0);
+        barServo.setPosition(1.0);
         telemetry.addData("Status", "Initialized. Press START.");
         telemetry.update();
         waitForStart();
