@@ -22,7 +22,7 @@ public class TestBar extends LinearOpMode {
             }
 
             else if (gamepad2.dpad_right) {
-                barServo.setPosition(0.3);
+                barServo.setPosition(1.0);
             }
 
             else if (gamepad2.dpad_left) {
