@@ -51,7 +51,7 @@ Things that are normal:
 - Power never goes below 0, so an overshoot comes back down slowly (the flywheel coasts).
 - `SHOOTER_MAX_TPS` is 1750, a little under the 1860 top speed, so every setting from 0.2 to 1.0 is reachable.
 
-`AutoUp` now runs the same hand-written PIDF loop (its own copy of the numbers, in its CONFIG section). The intake and transfer (`windmill` motor) run together, and only while the flywheel is READY.
+`AutoUp` now runs the same hand-written PIDF loop (its own copy of the numbers, in its CONFIG section). The intake and transfer (`windmill` motor) feed in short pulses. A pulse starts only after the flywheel has stayed within `FEED_START_TPS` of the target for `SETTLE_SECONDS`. When a pulse starts, the shooter gets `FEED_BOOST` extra power for `FEED_BOOST_SECONDS`, so it is ready for the ball hitting it (the PID alone only reacts after the flywheel has slowed down).
 
 ## Known problems (as of 2026-12-01)
 
