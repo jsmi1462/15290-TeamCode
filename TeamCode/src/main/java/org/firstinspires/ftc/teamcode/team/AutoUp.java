@@ -42,9 +42,9 @@ public class AutoUp extends LinearOpMode {
     /** Shooter speed (ticks/sec) for a setting of 1.0. Speed = setting x this. Same as DriveMode. */
     public static double SHOOTER_MAX_TPS = 1750;
     /** Shooter setting for this auto, like the driver's setting in DriveMode. 0.38 x 1750 = 665 ticks/sec. */
-    public static double SHOOTER_SETTING = 0.38;
+    public static double SHOOTER_SETTING = 0.34;
     /** "READY" shows when the flywheel is within this many ticks/sec of the target. */
-    public static double SHOOTER_READY_TPS = 50;
+    public static double SHOOTER_READY_TPS = 25;
     /** How long (seconds after PLAY) to run the shooter before driving away. */
     public static double SHOOT_SECONDS = 10;
     /** Transfer power while feeding balls up into the flywheel (same as DriveMode's WINDMILL_POWER). */
@@ -52,12 +52,18 @@ public class AutoUp extends LinearOpMode {
     /** Intake power while feeding. The intake has to run WITH the transfer to push balls up the ramp. (Same as DriveMode.) */
     public static double INTAKE_POWER = 1.0;
     /** How long each feed pulse runs the intake and transfer: about long enough to send ONE ball. */
-    public static double FEED_PULSE_SECONDS = 0.25;
+    public static double FEED_PULSE_SECONDS = 0.12;
     /** The flywheel must stay READY this long before the next pulse, so the PID's swing after a shot has settled. */
-    public static double SETTLE_SECONDS = 0.5;
+    public static double SETTLE_SECONDS = 0.6;
+    /** A pulse only starts when the flywheel is within this many ticks/sec of the target (tighter than READY's 50). */
+    public static double FEED_START_TPS = 15;
+    /** *** FEED BOOST ***  Extra shooter power added when a pulse starts, so the flywheel is ready for the ball hitting it. */
+    public static double FEED_BOOST = 0.1;
+    /** How long the boost lasts, counted from the start of each pulse. */
+    public static double FEED_BOOST_SECONDS = 0.4;
 
     // ---- Driving ----
-    public static double DRIVE_POWER = 0.3;            // wheel power while moving (0 to 1)
+    public static double DRIVE_POWER = 0.5;            // wheel power while moving (0 to 1)
     public static double TOLERANCE_IN = 0.5;           // stop this many inches early (the robot coasts a little)
     public static double HEADING_GAIN = 0.5;           // how hard to correct back to straight (verified sign)
     public static double MAX_HEADING_ERROR_RAD = 0.8;  // ~45 deg: something is wrong, stop instead of spinning
@@ -126,6 +132,12 @@ public class AutoUp extends LinearOpMode {
                 shooterPower = 0;        // stopped: no power, and forget the old I
                 shooterIntegral = 0;
             }
+            // *** FEED BOOST ***  The shooter knows a ball is coming: for FEED_BOOST_SECONDS after a pulse starts,
+            // add FEED_BOOST power. The PID alone only reacts AFTER the ball has slowed the flywheel down.
+            boolean boosting = pulses > 0 && feedTimer.seconds() < FEED_BOOST_SECONDS;
+            if (boosting) {
+                shooterPower += FEED_BOOST;
+            }
             shooterPower = Range.clip(shooterPower, 0, 1);   // motors only take 0 to 1 (we never drive it backward)
 
             // Send the power EVERY loop (same as DriveMode). "Ready" is only for telemetry.
@@ -133,6 +145,8 @@ public class AutoUp extends LinearOpMode {
             shooter2.setPower(shooterPower);
 
             boolean shooterReady = shooterTarget > 0 && Math.abs(shooterError) <= SHOOTER_READY_TPS;
+            // "At speed" for feeding is tighter than READY: within FEED_START_TPS of the target.
+            boolean atSpeed = shooterTarget > 0 && Math.abs(shooterError) <= FEED_START_TPS;
 
             // *** FEED ONE BALL AT A TIME ***
             // The intake pushes balls up the ramp and the transfer (roller column) lifts them into the flywheel.
@@ -140,18 +154,19 @@ public class AutoUp extends LinearOpMode {
             //
             // Each shot slows the flywheel. The PID then pushes hard, and the speed swings UP past the target.
             // If we fed while it was swinging, the next ball got shot too hard. So:
-            //   1. Wait until the flywheel has stayed READY for SETTLE_SECONDS (the swing is over).
-            //   2. Run a short pulse (FEED_PULSE_SECONDS), about one ball.
+            //   1. Wait until the flywheel has stayed AT SPEED (within FEED_START_TPS) for SETTLE_SECONDS.
+            //   2. Run a short pulse (FEED_PULSE_SECONDS), about one ball. The FEED BOOST starts with it.
             //   3. Stop, and go back to step 1.
-            if (!shooterReady) {
-                readyTimer.reset();          // not ready: the "stayed ready" clock starts over
+            if (!atSpeed) {
+                readyTimer.reset();          // not at speed: the "stayed at speed" clock starts over
             }
             if (!feeding && readyTimer.seconds() >= SETTLE_SECONDS) {
                 feeding = true;              // settled: start a pulse
                 feedTimer.reset();
                 pulses++;
             }
-            if (feeding && (feedTimer.seconds() >= FEED_PULSE_SECONDS || !shooterReady)) {
+            // End early only if the flywheel got too SLOW (the ball was shot). Too fast is just the boost, so keep feeding.
+            if (feeding && (feedTimer.seconds() >= FEED_PULSE_SECONDS || shooterError > SHOOTER_READY_TPS)) {
                 feeding = false;             // pulse is over, or the ball was shot (the flywheel slowed down)
                 readyTimer.reset();          // make the next ball wait the full settle time
             }
@@ -159,7 +174,8 @@ public class AutoUp extends LinearOpMode {
             intake.setPower(feeding ? INTAKE_POWER : 0.0);
 
             telemetry.addData("Step", "Shooting  %.1f of %.1f s", fullTimer.seconds(), SHOOT_SECONDS);
-            telemetry.addData("Shooter", feeding ? "FEEDING" : (shooterReady ? "READY - settling" : "spooling..."));
+            telemetry.addData("Shooter", feeding ? "FEEDING" : (atSpeed ? "AT SPEED - settling" : (shooterReady ? "READY" : "spooling...")));
+            telemetry.addData("Feed boost", boosting ? "ON" : "off");
             telemetry.addData("Feed pulses", pulses);
             telemetry.addData("Shooter target / actual", "%.0f / %.0f", shooterTarget, shooterSpeed);
             telemetry.addData("Shooter power", "%.3f", shooterPower);

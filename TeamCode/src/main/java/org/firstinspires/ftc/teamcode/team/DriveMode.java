@@ -22,6 +22,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
  *              B = emergency stop for the shooter
  *   Driver 2:  Y = shooter faster, X = shooter slower, B = emergency stop for the shooter
  *              A (hold) = intake, left bumper (hold) = windmill, dpad down (hold) = run both backward
+ *              RIGHT BUMPER (hold) = AUTO-FEED: shoots one ball at a time, the same way AutoUp does
  *              dpad right / left / up = bar servo positions
  *
  * WANT TO CHANGE A NUMBER? It is in the CONFIG section right below.
@@ -54,6 +55,18 @@ public class DriveMode extends LinearOpMode {
     // ---- Intake and windmill ----
     public static double INTAKE_POWER = 1.0;
     public static double WINDMILL_POWER = 1.0;
+
+    // ---- AUTO-FEED (driver 2 holds RIGHT BUMPER). Copied from AutoUp, where these numbers were tuned. ----
+    /** A pulse only starts when the flywheel is within this many ticks/sec of the target. */
+    public static double FEED_START_TPS = 15;
+    /** The flywheel must stay within FEED_START_TPS this long before each pulse, so the swing after a shot is over. */
+    public static double SETTLE_SECONDS = 0.5;
+    /** How long each pulse runs the intake and windmill: about ONE ball. */
+    public static double FEED_PULSE_SECONDS = 0.25;
+    /** *** FEED BOOST ***  Extra shooter power when a pulse starts, so the flywheel is ready for the ball hitting it. */
+    public static double FEED_BOOST = 0.1;
+    /** How long the boost lasts, counted from the start of each pulse. */
+    public static double FEED_BOOST_SECONDS = 0.4;
 
     // ---- Snap turn (driver 1 triggers) ----
     public static double SNAP_LEFT_DEG = 45;       // left trigger turns to this heading
@@ -123,6 +136,10 @@ public class DriveMode extends LinearOpMode {
 
         intake.setDirection(DcMotor.Direction.FORWARD);
         //windmill.setDirection(DcMotor.Direction.FORWARD);
+        // BRAKE = stop right away at power 0 instead of coasting, so a ball doesn't creep into the flywheel
+        // after the button is let go or a feed pulse ends. (Same as AutoUp.)
+        intake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        windmill.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
         // Pinpoint setup (same as AutoUp). We do NOT reset it, so the heading carries over from auto.
         pinpoint.setOffsets(-84.0, -168.0, DistanceUnit.MM);
@@ -142,6 +159,11 @@ public class DriveMode extends LinearOpMode {
         double shooterIntegral = 0;         // PIDF "I": error added up over time
         double shooterLastError = 0;        // PIDF "D": last loop's error, to see how fast it changes
         ElapsedTime shooterTimer = new ElapsedTime();   // time between loops, for I and D
+        // AUTO-FEED (right bumper) remembers these between loops. Same as AutoUp.
+        boolean feeding = false;                        // true while a feed pulse is running
+        ElapsedTime feedTimer = new ElapsedTime();      // how long the current pulse has run
+        ElapsedTime readyTimer = new ElapsedTime();     // how long the flywheel has stayed at speed without a break
+        int pulses = 0;                                 // how many feed pulses since the bumper was pressed
 
         // ================= STEP 4: the loop. Everything below repeats until STOP. =================
         while (opModeIsActive()) {
@@ -228,18 +250,53 @@ public class DriveMode extends LinearOpMode {
                 shooterPower = 0;        // stopped: no power, and forget the old I
                 shooterIntegral = 0;
             }
+            // *** FEED BOOST *** (NEW, copied from AutoUp) Only while auto-feeding (right bumper held):
+            // for FEED_BOOST_SECONDS after a pulse starts, add FEED_BOOST power so the flywheel is ready for the ball.
+            boolean autoFeed = gamepad2.right_bumper;
+            boolean boosting = autoFeed && pulses > 0 && feedTimer.seconds() < FEED_BOOST_SECONDS;
+            if (boosting) {
+                shooterPower += FEED_BOOST;
+            }
             shooterPower = Range.clip(shooterPower, 0, 1);   // motors only take 0 to 1 (we never drive it backward)
             shooter1.setPower(shooterPower);
             shooter2.setPower(shooterPower);
 
             boolean shooterReady = shooterTarget > 0 && Math.abs(shooterError) <= SHOOTER_READY_TPS;
+            // "At speed" for auto-feed is tighter than READY: within FEED_START_TPS of the target.
+            boolean atSpeed = shooterTarget > 0 && Math.abs(shooterError) <= FEED_START_TPS;
 
             // ---------- INTAKE and WINDMILL ----------
             if (gamepad2.dpad_down) {
                 // Outtake: run both backward.
                 intake.setPower(-INTAKE_POWER);
                 windmill.setPower(-WINDMILL_POWER);
+                feeding = false;
+                readyTimer.reset();
+            } else if (autoFeed) {
+                // *** AUTO-FEED (NEW): same as AutoUp's "FEED ONE BALL AT A TIME" ***
+                //   1. Wait until the flywheel has stayed AT SPEED (within FEED_START_TPS) for SETTLE_SECONDS.
+                //   2. Run a short pulse (FEED_PULSE_SECONDS), about one ball. The FEED BOOST starts with it.
+                //   3. Stop, and go back to step 1. Let go of the bumper to stop feeding.
+                if (!atSpeed) {
+                    readyTimer.reset();          // not at speed: the "stayed at speed" clock starts over
+                }
+                if (!feeding && readyTimer.seconds() >= SETTLE_SECONDS) {
+                    feeding = true;              // settled: start a pulse
+                    feedTimer.reset();
+                    pulses++;
+                }
+                // End early only if the flywheel got too SLOW (the ball was shot). Too fast is just the boost.
+                if (feeding && (feedTimer.seconds() >= FEED_PULSE_SECONDS || shooterError > SHOOTER_READY_TPS)) {
+                    feeding = false;
+                    readyTimer.reset();          // make the next ball wait the full settle time
+                }
+                intake.setPower(feeding ? INTAKE_POWER : 0.0);
+                windmill.setPower(feeding ? WINDMILL_POWER : 0.0);
             } else {
+                // Bumper let go: forget the auto-feed, so the next press starts with a full settle wait.
+                feeding = false;
+                pulses = 0;
+                readyTimer.reset();
                 intake.setPower(gamepad2.a ? INTAKE_POWER : 0.0);
                 windmill.setPower(gamepad2.left_bumper ? WINDMILL_POWER : 0.0);
             }
@@ -256,6 +313,9 @@ public class DriveMode extends LinearOpMode {
             // ---------- WHAT THE DRIVERS SEE ----------
             telemetry.addData("Shooter", shooterStop ? "E-STOP" : (shooterReady ? "READY" : "spooling..."));
             telemetry.addData("Shooter setting", "%.2f", shooterSetting);
+            telemetry.addData("Auto-feed (RB)", !autoFeed ? "off"
+                    : (feeding ? "FEEDING" : (atSpeed ? "AT SPEED - settling" : "waiting for speed"))
+                    + "  pulses " + pulses + (boosting ? "  BOOST" : ""));
             telemetry.addData("Shooter target / actual", "%.0f / %.0f", shooterTarget, shooterSpeed);
             telemetry.addData("Shooter1 / Shooter2 actual", "%.0f / %.0f",
                     shooter1.getVelocity(), shooter2.getVelocity());
