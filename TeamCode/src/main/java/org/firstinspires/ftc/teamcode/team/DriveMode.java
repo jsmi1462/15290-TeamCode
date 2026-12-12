@@ -57,8 +57,9 @@ public class DriveMode extends LinearOpMode {
     public static double WINDMILL_POWER = 1.0;
 
     // ---- AUTO-FEED (driver 2 holds RIGHT BUMPER). Copied from AutoUp, where these numbers were tuned. ----
-    /** A pulse only starts when the flywheel is within this many ticks/sec of the target. */
-    public static double FEED_START_TPS = 15;
+    /** A pulse only starts when the flywheel is within this many ticks/sec of the target.
+     *  Was 15, but the speed reading bounces more than that, so it never stayed in long enough to feed (12-12). */
+    public static double FEED_START_TPS = 35;
     /** The flywheel must stay within FEED_START_TPS this long before each pulse, so the swing after a shot is over. */
     public static double SETTLE_SECONDS = 0.5;
     /** How long each pulse runs the intake and windmill: about ONE ball. */

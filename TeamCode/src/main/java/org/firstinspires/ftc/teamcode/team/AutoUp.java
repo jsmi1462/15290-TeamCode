@@ -42,7 +42,7 @@ public class AutoUp extends LinearOpMode {
     /** Shooter speed (ticks/sec) for a setting of 1.0. Speed = setting x this. Same as DriveMode. */
     public static double SHOOTER_MAX_TPS = 1750;
     /** Shooter setting for this auto, like the driver's setting in DriveMode. 0.38 x 1750 = 665 ticks/sec. */
-    public static double SHOOTER_SETTING = 0.34;
+    public static double SHOOTER_SETTING = 0.36;
     /** "READY" shows when the flywheel is within this many ticks/sec of the target. */
     public static double SHOOTER_READY_TPS = 25;
     /** How long (seconds after PLAY) to run the shooter before driving away. */
@@ -52,15 +52,16 @@ public class AutoUp extends LinearOpMode {
     /** Intake power while feeding. The intake has to run WITH the transfer to push balls up the ramp. (Same as DriveMode.) */
     public static double INTAKE_POWER = 1.0;
     /** How long each feed pulse runs the intake and transfer: about long enough to send ONE ball. */
-    public static double FEED_PULSE_SECONDS = 0.12;
+    public static double FEED_PULSE_SECONDS = 0.08;
     /** The flywheel must stay READY this long before the next pulse, so the PID's swing after a shot has settled. */
     public static double SETTLE_SECONDS = 0.6;
-    /** A pulse only starts when the flywheel is within this many ticks/sec of the target (tighter than READY's 50). */
-    public static double FEED_START_TPS = 15;
+    /** A pulse only starts when the flywheel is within this many ticks/sec of the target.
+     *  Was 15, but the speed reading bounces more than that, so it never stayed in long enough to feed (12-12). */
+    public static double FEED_START_TPS = 35;
     /** *** FEED BOOST ***  Extra shooter power added when a pulse starts, so the flywheel is ready for the ball hitting it. */
     public static double FEED_BOOST = 0.1;
     /** How long the boost lasts, counted from the start of each pulse. */
-    public static double FEED_BOOST_SECONDS = 0.4;
+    public static double FEED_BOOST_SECONDS = 0.05;
 
     // ---- Driving ----
     public static double DRIVE_POWER = 0.5;            // wheel power while moving (0 to 1)
